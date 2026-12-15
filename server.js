@@ -1,24 +1,24 @@
-const express = require('express');
-const http = require('http');
-const { Server } = require('socket.io');
-const path = require('path');
+const express = require("express");
+const http = require("http");
+const { Server } = require("socket.io");
+const path = require("path");
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
-app.use(express.static('public'));
+app.use(express.static("."));
 
 let state = {
-    videoUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-    playing: false,
-    currentTime: 0,
-    messages: []
+	videoUrl: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+	playing: false,
+	currentTime: 0,
+	messages: [],
 };
 
 // Standalone mobile chat page route (keeps 3-file project structure: package.json, server.js, public/index.html)
-app.get('/chat', (req, res) => {
-    res.send(`<!DOCTYPE html>
+app.get("/chat", (req, res) => {
+	res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -146,42 +146,42 @@ app.get('/chat', (req, res) => {
 </html>`);
 });
 
-io.on('connection', (socket) => {
-    const guestName = `Guest_${Math.floor(Math.random() * 1000)}`;
-    socket.emit('init', { state, guestName });
+io.on("connection", (socket) => {
+	const guestName = `Guest_${Math.floor(Math.random() * 1000)}`;
+	socket.emit("init", { state, guestName });
 
-    socket.on('sync', (data) => {
-        state.videoUrl = data.videoUrl !== undefined ? data.videoUrl : state.videoUrl;
-        state.playing = data.playing !== undefined ? data.playing : state.playing;
-        state.currentTime = data.currentTime !== undefined ? data.currentTime : state.currentTime;
-        socket.broadcast.emit('sync', data);
-    });
+	socket.on("sync", (data) => {
+		state.videoUrl = data.videoUrl !== undefined ? data.videoUrl : state.videoUrl;
+		state.playing = data.playing !== undefined ? data.playing : state.playing;
+		state.currentTime = data.currentTime !== undefined ? data.currentTime : state.currentTime;
+		socket.broadcast.emit("sync", data);
+	});
 
-    socket.on('chat', (msgData) => {
-        const newMessage = {
-            id: Date.now() + Math.random(),
-            user: msgData.user,
-            text: msgData.text,
-            reactions: {}
-        };
-        state.messages.push(newMessage);
-        if (state.messages.length > 50) state.messages.shift();
-        io.emit('chat', newMessage);
-    });
+	socket.on("chat", (msgData) => {
+		const newMessage = {
+			id: Date.now() + Math.random(),
+			user: msgData.user,
+			text: msgData.text,
+			reactions: {},
+		};
+		state.messages.push(newMessage);
+		if (state.messages.length > 50) state.messages.shift();
+		io.emit("chat", newMessage);
+	});
 
-    socket.on('reaction', ({ msgId, emoji }) => {
-        const msg = state.messages.find(m => String(m.id) === String(msgId));
-        if (msg) {
-            if (!msg.reactions[emoji]) {
-                msg.reactions[emoji] = 0;
-            }
-            msg.reactions[emoji]++;
-            io.emit('reactionUpdate', { msgId, reactions: msg.reactions });
-        }
-    });
+	socket.on("reaction", ({ msgId, emoji }) => {
+		const msg = state.messages.find((m) => String(m.id) === String(msgId));
+		if (msg) {
+			if (!msg.reactions[emoji]) {
+				msg.reactions[emoji] = 0;
+			}
+			msg.reactions[emoji]++;
+			io.emit("reactionUpdate", { msgId, reactions: msg.reactions });
+		}
+	});
 });
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+	console.log(`Server running on http://localhost:${PORT}`);
 });

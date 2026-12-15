@@ -1,0 +1,1365 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta
+			name="viewport"
+			content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+		/>
+		<title>SyncPlayer Pro</title>
+		<script src="/socket.io/socket.io.js"></script>
+		<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+		<script src="https://www.youtube.com/iframe_api"></script>
+		<style>
+			:root {
+				--bg: #121212;
+				--surface: #1e1e1e;
+				--surface-light: #2c2c2c;
+				--primary: #bb86fc;
+				--text: #e0e0e0;
+				--border: #333;
+				--accent: #cf6679;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+				background: var(--bg);
+				color: var(--text);
+				margin: 0;
+				padding: 0;
+				display: flex;
+				flex-direction: column;
+				height: 100dvh;
+				overflow: hidden;
+			}
+
+			header {
+				padding: 8px 16px;
+				background: var(--surface);
+				display: flex;
+				justify-content: space-between;
+				align-items: center;
+				box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+				z-index: 10;
+				flex-shrink: 0;
+				height: 50px;
+			}
+			.header-left,
+			.header-right {
+				display: flex;
+				gap: 8px;
+				align-items: center;
+			}
+
+			.header-btn {
+				background: none;
+				border: 1px solid var(--border);
+				color: var(--text);
+				width: 36px;
+				height: 36px;
+				border-radius: 6px;
+				cursor: pointer;
+				font-size: 1.1em;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				position: relative;
+				transition: 0.2s;
+			}
+			.header-btn:hover {
+				background: var(--surface-light);
+				border-color: var(--primary);
+				color: var(--primary);
+			}
+
+			.badge {
+				background: var(--accent);
+				color: #fff;
+				border-radius: 10px;
+				padding: 1px 6px;
+				font-size: 0.72em;
+				font-weight: bold;
+				position: absolute;
+				top: -5px;
+				right: -5px;
+				display: none;
+				line-height: 1.3;
+				pointer-events: none;
+			}
+			.badge.active {
+				display: inline-block;
+			}
+
+			.main-container {
+				display: flex;
+				flex: 1;
+				overflow: hidden;
+				width: 100%;
+				height: calc(100dvh - 50px);
+				position: relative;
+			}
+
+			.video-section {
+				flex: 1;
+				display: flex;
+				flex-direction: column;
+				padding: 15px;
+				background: #000;
+				justify-content: center;
+				align-items: center;
+				position: relative;
+				min-width: 0;
+			}
+			.video-wrapper {
+				position: relative;
+				width: 100%;
+				max-width: 1280px;
+				aspect-ratio: 16/9;
+				background: #000;
+				border-radius: 8px;
+				overflow: hidden;
+			}
+			.video-wrapper:fullscreen,
+			.video-wrapper:-webkit-full-screen {
+				max-width: none;
+				width: 100%;
+				height: 100%;
+				border-radius: 0;
+			}
+			video,
+			#yt-player-container,
+			#yt-player-container iframe {
+				width: 100%;
+				height: 100%;
+				position: absolute;
+				top: 0;
+				left: 0;
+				border: none;
+				outline: none;
+				background: #000;
+			}
+
+			/* Video status / error banner */
+			.video-status {
+				position: absolute;
+				bottom: 52px;
+				left: 50%;
+				transform: translateX(-50%);
+				background: rgba(18, 18, 18, 0.9);
+				border: 1px solid var(--border);
+				color: var(--text);
+				padding: 6px 14px;
+				border-radius: 6px;
+				font-size: 0.85em;
+				z-index: 50;
+				display: none;
+				pointer-events: none;
+				text-align: center;
+				max-width: 90%;
+			}
+			.video-status.visible {
+				display: block;
+			}
+			.video-status.error {
+				border-color: var(--accent);
+				color: #ffb4ab;
+			}
+
+			/* Fullscreen Top-Left Chat Overlay */
+			.fs-chat-overlay {
+				position: absolute;
+				top: 20px;
+				left: 20px;
+				width: 320px;
+				max-width: calc(100% - 40px);
+				max-height: 280px;
+				background: rgba(18, 18, 18, 0.9);
+				backdrop-filter: blur(6px);
+				border: 1px solid var(--border);
+				border-radius: 8px;
+				padding: 10px;
+				display: none;
+				flex-direction: column;
+				gap: 8px;
+				z-index: 100;
+				font-size: 0.9em;
+			}
+			:fullscreen .fs-chat-overlay,
+			:-webkit-full-screen .fs-chat-overlay {
+				display: flex;
+			}
+			.fs-chat-overlay.collapsed {
+				display: none !important;
+			}
+
+			.fs-header {
+				display: flex;
+				justify-content: space-between;
+				align-items: center;
+				border-bottom: 1px solid var(--border);
+				padding-bottom: 4px;
+				font-size: 0.85em;
+				color: var(--primary);
+			}
+			.fs-close-btn {
+				background: none;
+				border: none;
+				color: #aaa;
+				cursor: pointer;
+				font-size: 1.1em;
+				padding: 2px 6px;
+			}
+			.fs-close-btn:hover {
+				color: #fff;
+			}
+
+			.fs-messages {
+				flex: 1;
+				overflow-y: auto;
+				list-style: none;
+				padding: 0;
+				margin: 0;
+				display: flex;
+				flex-direction: column;
+				gap: 6px;
+				max-height: 170px;
+			}
+			.fs-msg-item {
+				background: rgba(44, 44, 44, 0.92);
+				padding: 6px 28px 6px 8px;
+				border-radius: 6px;
+				position: relative;
+			}
+			.fs-msg-user {
+				font-size: 0.75em;
+				color: var(--primary);
+				font-weight: bold;
+				margin-bottom: 2px;
+			}
+			.fs-msg-text {
+				word-break: break-word;
+				font-size: 0.9em;
+			}
+			.fs-msg-reactions {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 4px;
+				margin-top: 4px;
+			}
+			.fs-reaction-chip {
+				background: #3d3d3d;
+				padding: 1px 6px;
+				border-radius: 10px;
+				cursor: pointer;
+				font-size: 0.75em;
+				display: flex;
+				align-items: center;
+				gap: 3px;
+			}
+
+			.fs-input-area {
+				display: flex;
+				gap: 6px;
+				border-top: 1px solid var(--border);
+				padding-top: 8px;
+			}
+			.fs-input-area input {
+				background: var(--bg);
+				border: 1px solid var(--border);
+				color: white;
+				padding: 6px 8px;
+				border-radius: 4px;
+				flex: 1;
+				font-size: 0.85em;
+				outline: none;
+				min-width: 0;
+			}
+			.fs-input-area button {
+				background: var(--primary);
+				color: #000;
+				border: none;
+				padding: 6px 12px;
+				border-radius: 4px;
+				font-weight: bold;
+				cursor: pointer;
+				font-size: 0.85em;
+			}
+
+			/* Floating button to reopen chat in fullscreen if hidden */
+			.fs-toggle-float {
+				position: absolute;
+				top: 20px;
+				left: 20px;
+				background: rgba(18, 18, 18, 0.9);
+				border: 1px solid var(--primary);
+				color: var(--primary);
+				padding: 7px 14px;
+				border-radius: 6px;
+				cursor: pointer;
+				z-index: 100;
+				display: none;
+				font-size: 0.85em;
+				font-weight: 600;
+				align-items: center;
+				gap: 6px;
+				transition:
+					box-shadow 0.2s,
+					border-color 0.2s;
+			}
+			.fs-toggle-float.has-unread {
+				border-color: var(--accent);
+				color: #fff;
+				box-shadow: 0 0 12px rgba(207, 102, 121, 0.65);
+			}
+			:fullscreen .fs-chat-overlay.collapsed ~ .fs-toggle-float,
+			:-webkit-full-screen .fs-chat-overlay.collapsed ~ .fs-toggle-float {
+				display: flex;
+			}
+
+			/* Resizer */
+			.resizer {
+				width: 6px;
+				background: var(--border);
+				cursor: col-resize;
+				z-index: 5;
+				transition: background 0.2s;
+			}
+			.resizer:hover {
+				background: var(--primary);
+			}
+
+			.chat-section {
+				width: 350px;
+				min-width: 240px;
+				max-width: 600px;
+				background: var(--surface);
+				display: flex;
+				flex-direction: column;
+				border-left: 1px solid var(--border);
+				transition: width 0.2s ease;
+				position: relative;
+			}
+			.chat-section.collapsed {
+				width: 0 !important;
+				min-width: 0 !important;
+				overflow: hidden;
+				border-left: none;
+			}
+
+			#messages {
+				flex: 1;
+				overflow-y: auto;
+				list-style: none;
+				padding: 15px;
+				margin: 0;
+				display: flex;
+				flex-direction: column;
+				gap: 10px;
+			}
+			.msg-item {
+				background: var(--surface-light);
+				padding: 10px 32px 10px 10px;
+				border-radius: 8px;
+				position: relative;
+				user-select: none;
+			}
+			.msg-user {
+				font-size: 0.8em;
+				color: var(--primary);
+				margin-bottom: 4px;
+				font-weight: bold;
+			}
+			.msg-text {
+				word-break: break-word;
+				font-size: 0.95em;
+			}
+			.msg-reactions {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 6px;
+				margin-top: 8px;
+			}
+			.reaction-chip {
+				background: #3d3d3d;
+				padding: 2px 8px;
+				border-radius: 12px;
+				cursor: pointer;
+				font-size: 0.8em;
+				transition: 0.2s;
+				display: flex;
+				align-items: center;
+				gap: 4px;
+			}
+			.reaction-chip:hover {
+				background: #555;
+			}
+
+			.msg-react-btn {
+				position: absolute;
+				top: 6px;
+				right: 6px;
+				background: rgba(0, 0, 0, 0.25);
+				border: 1px solid #555;
+				color: #ccc;
+				width: 22px;
+				height: 22px;
+				border-radius: 50%;
+				font-size: 0.85em;
+				cursor: pointer;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				line-height: 1;
+			}
+			.msg-react-btn:hover {
+				background: var(--primary);
+				color: #000;
+				border-color: var(--primary);
+			}
+
+			/* Emoji Picker Popup with forced GPU top layer above fullscreen backdrop-filter */
+			.emoji-picker {
+				position: fixed;
+				background: #252525;
+				border: 1px solid var(--primary);
+				border-radius: 10px;
+				padding: 8px;
+				display: grid;
+				grid-template-columns: repeat(6, 1fr);
+				gap: 4px;
+				max-height: 190px;
+				overflow-y: auto;
+				z-index: 2147483647;
+				transform: translateZ(0);
+				will-change: transform;
+				box-shadow: 0 6px 24px rgba(0, 0, 0, 0.95);
+			}
+			.emoji-option {
+				cursor: pointer;
+				font-size: 1.3em;
+				padding: 5px;
+				border-radius: 6px;
+				text-align: center;
+				transition:
+					transform 0.1s,
+					background 0.15s;
+				line-height: 1;
+			}
+			.emoji-option:hover {
+				transform: scale(1.2);
+				background: #383838;
+			}
+
+			.chat-input-area {
+				padding: 12px 15px;
+				border-top: 1px solid var(--border);
+				background: var(--surface);
+				display: flex;
+				gap: 8px;
+				flex-shrink: 0;
+			}
+			input[type="text"] {
+				background: var(--bg);
+				border: 1px solid var(--border);
+				color: white;
+				padding: 10px 12px;
+				border-radius: 6px;
+				flex: 1;
+				font-size: 0.95em;
+				outline: none;
+			}
+			input[type="text"]:focus {
+				border-color: var(--primary);
+			}
+			button.primary-btn {
+				background: var(--primary);
+				color: #000;
+				border: none;
+				padding: 10px 18px;
+				border-radius: 6px;
+				cursor: pointer;
+				font-weight: bold;
+				font-size: 0.95em;
+			}
+			button.primary-btn:hover {
+				opacity: 0.9;
+			}
+
+			/* Modal overlay */
+			.modal-overlay {
+				position: fixed;
+				top: 0;
+				left: 0;
+				width: 100%;
+				height: 100%;
+				background: rgba(0, 0, 0, 0.8);
+				display: flex;
+				justify-content: center;
+				align-items: center;
+				z-index: 200;
+			}
+			.modal-content {
+				background: var(--surface);
+				padding: 30px;
+				border-radius: 12px;
+				width: 90%;
+				max-width: 400px;
+				display: flex;
+				flex-direction: column;
+				gap: 15px;
+				box-shadow: 0 4px 20px rgba(0, 0, 0, 0.7);
+			}
+			.modal-content h2 {
+				margin-top: 0;
+				color: var(--primary);
+				font-size: 1.4em;
+				text-align: center;
+			}
+			.modal-field {
+				display: flex;
+				flex-direction: column;
+				gap: 6px;
+			}
+			.modal-field label {
+				font-size: 0.85em;
+				color: #aaa;
+			}
+
+			@media (max-width: 768px) {
+				body {
+					height: 100dvh;
+					overflow: hidden;
+				}
+				.main-container {
+					flex-direction: column;
+					height: calc(100dvh - 50px);
+				}
+				.video-section {
+					flex: 0 0 auto;
+					width: 100%;
+					padding: 8px;
+					aspect-ratio: 16/9;
+					max-height: 35vh;
+				}
+				.video-wrapper {
+					width: 100%;
+					height: 100%;
+				}
+				.resizer {
+					display: none;
+				}
+				.chat-section {
+					width: 100% !important;
+					flex: 1;
+					min-height: 0;
+					border-left: none;
+					border-top: 1px solid var(--border);
+					display: flex;
+					flex-direction: column;
+				}
+				.chat-section.collapsed {
+					display: none;
+				}
+				#messages {
+					flex: 1;
+					overflow-y: auto;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<header>
+			<div class="header-left">
+				<button class="header-btn" onclick="openSettings()" title="Settings">⚙️</button>
+				<span id="myDisplayName" style="font-size: 0.85em; color: var(--primary)"></span>
+			</div>
+			<div class="header-right">
+				<button class="header-btn" onclick="toggleFullscreen()" title="Fullscreen">
+					⛶
+				</button>
+				<button
+					class="header-btn"
+					onclick="toggleChat()"
+					id="toggleChatBtn"
+					title="Toggle Chat"
+				>
+					💬 <span id="unreadBadge" class="badge">0</span>
+				</button>
+			</div>
+		</header>
+
+		<div class="main-container" id="mainContainer">
+			<div class="video-section" id="videoSection">
+				<div class="video-wrapper" id="videoWrapper">
+					<video id="html-player" controls playsinline preload="auto"></video>
+					<div id="yt-player-container" style="display: none"></div>
+					<div id="videoStatus" class="video-status"></div>
+
+					<!-- Fullscreen Top-Left Chat Overlay -->
+					<div class="fs-chat-overlay" id="fsChatOverlay">
+						<div class="fs-header">
+							<span>Live Chat</span>
+							<button class="fs-close-btn" onclick="toggleFsChat()" title="Hide Chat">
+								✕
+							</button>
+						</div>
+						<ul class="fs-messages" id="fsMessages"></ul>
+						<div class="fs-input-area">
+							<input
+								type="text"
+								id="fsChatInput"
+								placeholder="Type message..."
+								autocomplete="off"
+								onkeypress="if (event.key === 'Enter') sendFsMessage();"
+							/>
+							<button onclick="sendFsMessage()">Send</button>
+						</div>
+					</div>
+					<button class="fs-toggle-float" id="fsToggleFloat" onclick="toggleFsChat()">
+						💬 Show Chat <span id="fsUnreadBadge" class="badge">0</span>
+					</button>
+				</div>
+			</div>
+
+			<div class="resizer" id="resizer"></div>
+
+			<div class="chat-section" id="chatSection">
+				<ul id="messages"></ul>
+				<div class="chat-input-area">
+					<input
+						type="text"
+						id="chatMsgInput"
+						placeholder="Type a message..."
+						autocomplete="off"
+						onkeypress="if (event.key === 'Enter') sendMessage();"
+					/>
+					<button class="primary-btn" onclick="sendMessage()">Send</button>
+				</div>
+			</div>
+		</div>
+
+		<!-- Settings / Initial Modal -->
+		<div id="settingsModal" class="modal-overlay">
+			<div class="modal-content">
+				<h2 id="modalTitle">SyncPlayer Settings</h2>
+				<div class="modal-field">
+					<label>Your Name</label>
+					<input type="text" id="modalNameInput" placeholder="Enter name..." />
+				</div>
+				<div class="modal-field">
+					<label>Video URL (Direct MP4, HLS .m3u8, or YouTube)</label>
+					<input
+						type="text"
+						id="modalUrlInput"
+						placeholder="https://www.youtube.com/watch?v=..."
+					/>
+				</div>
+				<div style="display: flex; gap: 10px; margin-top: 10px">
+					<button class="primary-btn" onclick="saveSettings()" style="flex: 1">
+						Save & Apply
+					</button>
+					<button
+						onclick="closeSettings()"
+						style="
+							background: #333;
+							color: white;
+							border: none;
+							padding: 10px 18px;
+							border-radius: 6px;
+							cursor: pointer;
+							font-weight: bold;
+						"
+					>
+						Cancel
+					</button>
+				</div>
+				<div style="text-align: center; margin-top: 5px">
+					<a
+						href="/chat"
+						target="_blank"
+						style="color: var(--primary); font-size: 0.85em; text-decoration: none"
+						>📱 Open Mobile Chat Page</a
+					>
+				</div>
+			</div>
+		</div>
+
+		<script>
+			const socket = io();
+			const htmlPlayer = document.getElementById("html-player");
+			const ytPlayerContainer = document.getElementById("yt-player-container");
+			const videoStatus = document.getElementById("videoStatus");
+			const chatMsgInput = document.getElementById("chatMsgInput");
+			const messagesList = document.getElementById("messages");
+			const myDisplayName = document.getElementById("myDisplayName");
+
+			const settingsModal = document.getElementById("settingsModal");
+			const modalNameInput = document.getElementById("modalNameInput");
+			const modalUrlInput = document.getElementById("modalUrlInput");
+			const modalTitle = document.getElementById("modalTitle");
+
+			const chatSection = document.getElementById("chatSection");
+			const resizer = document.getElementById("resizer");
+			const mainContainer = document.getElementById("mainContainer");
+			const unreadBadge = document.getElementById("unreadBadge");
+			const videoWrapper = document.getElementById("videoWrapper");
+
+			const fsChatOverlay = document.getElementById("fsChatOverlay");
+			const fsMessages = document.getElementById("fsMessages");
+			const fsChatInput = document.getElementById("fsChatInput");
+			const fsToggleFloat = document.getElementById("fsToggleFloat");
+			const fsUnreadBadge = document.getElementById("fsUnreadBadge");
+
+			let hls = null;
+			let ytPlayer = null;
+			let isYtApiReady = !!(window.YT && window.YT.Player);
+			let currentPlayerType = "html";
+			let isRemoteAction = false;
+			let isSwitchingSource = false;
+			let hasUserAppliedSettings = false;
+			let loadAttemptId = 0;
+			let myName = "";
+			let currentVideoUrl = "";
+			let pendingYouTubeLoad = null;
+			let unreadCount = 0;
+			let statusTimeout = null;
+
+			function showStatus(text, isError = false, autoHideMs = 0) {
+				if (statusTimeout) clearTimeout(statusTimeout);
+				videoStatus.textContent = text;
+				videoStatus.classList.toggle("error", isError);
+				videoStatus.classList.add("visible");
+				if (autoHideMs > 0) {
+					statusTimeout = setTimeout(
+						() => videoStatus.classList.remove("visible"),
+						autoHideMs,
+					);
+				}
+			}
+
+			function hideStatus() {
+				if (statusTimeout) clearTimeout(statusTimeout);
+				videoStatus.classList.remove("visible", "error");
+			}
+
+			// Resizer logic for PC chat width
+			let isResizing = false;
+			resizer.addEventListener("mousedown", () => {
+				isResizing = true;
+				document.body.style.cursor = "col-resize";
+			});
+			window.addEventListener("mousemove", (e) => {
+				if (!isResizing) return;
+				const containerRect = mainContainer.getBoundingClientRect();
+				const newWidth = containerRect.right - e.clientX;
+				if (newWidth > 200 && newWidth < containerRect.width - 300) {
+					chatSection.style.width = newWidth + "px";
+				}
+			});
+			window.addEventListener("mouseup", () => {
+				isResizing = false;
+				document.body.style.cursor = "default";
+			});
+
+			function isFullscreenActive() {
+				return !!(document.fullscreenElement || document.webkitFullscreenElement);
+			}
+
+			function toggleChat() {
+				const isCollapsed = chatSection.classList.toggle("collapsed");
+				if (!isCollapsed) {
+					unreadCount = 0;
+					updateUnreadBadge();
+				}
+			}
+
+			function toggleFsChat() {
+				const isCollapsed = fsChatOverlay.classList.toggle("collapsed");
+				if (!isCollapsed) {
+					unreadCount = 0;
+					updateUnreadBadge();
+				}
+			}
+
+			function updateUnreadBadge() {
+				const badges = [unreadBadge, fsUnreadBadge];
+				badges.forEach((badge) => {
+					if (!badge) return;
+					if (unreadCount > 0) {
+						badge.textContent = unreadCount > 99 ? "99+" : unreadCount;
+						badge.classList.add("active");
+					} else {
+						badge.textContent = "0";
+						badge.classList.remove("active");
+					}
+				});
+				fsToggleFloat.classList.toggle("has-unread", unreadCount > 0);
+			}
+
+			document.addEventListener("fullscreenchange", () => {
+				if (activePicker) {
+					activePicker.remove();
+					activePicker = null;
+				}
+				const visibleInCurrentMode = isFullscreenActive()
+					? !fsChatOverlay.classList.contains("collapsed")
+					: !chatSection.classList.contains("collapsed");
+				if (visibleInCurrentMode) {
+					unreadCount = 0;
+					updateUnreadBadge();
+				}
+			});
+
+			function toggleFullscreen() {
+				if (!isFullscreenActive()) {
+					videoWrapper.requestFullscreen().catch((err) => console.log(err));
+				} else {
+					document.exitFullscreen();
+				}
+			}
+
+			// YouTube IFrame API Ready Callback
+			function onYouTubeIframeAPIReady() {
+				isYtApiReady = true;
+				if (pendingYouTubeLoad) {
+					const { url, startTime, shouldPlay } = pendingYouTubeLoad;
+					pendingYouTubeLoad = null;
+					initYouTubePlayer(url, startTime, shouldPlay);
+				}
+			}
+
+			function extractYouTubeId(url) {
+				const regExp =
+					/^.*(youtu\.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=|shorts\/)([^#&?]*).*/;
+				const match = url.match(regExp);
+				return match && match[2].length === 11 ? match[2] : null;
+			}
+
+			function resetHtmlPlayerSilently() {
+				isSwitchingSource = true;
+				if (hls) {
+					hls.destroy();
+					hls = null;
+				}
+				htmlPlayer.pause();
+				htmlPlayer.removeAttribute("src");
+				htmlPlayer.load();
+				setTimeout(() => {
+					isSwitchingSource = false;
+				}, 50);
+			}
+
+			function destroyYouTubePlayer() {
+				if (ytPlayer) {
+					try {
+						ytPlayer.destroy();
+					} catch (_) {}
+					ytPlayer = null;
+				}
+				ytPlayerContainer.innerHTML = "";
+			}
+
+			function applyStartStateToHtmlPlayer(attemptId, startTime, shouldPlay) {
+				const onReady = () => {
+					if (attemptId !== loadAttemptId) return;
+					hideStatus();
+					isRemoteAction = true;
+					try {
+						// Seek slightly above 0 when paused so browser decodes the first visible frame
+						htmlPlayer.currentTime = startTime > 0 ? startTime : 0.01;
+					} catch (_) {}
+					if (shouldPlay) {
+						htmlPlayer.play().catch(() => {
+							showStatus(
+								"Нажмите Play на плеере (автозапуск заблокирован браузером)",
+								false,
+								4000,
+							);
+						});
+					}
+					setTimeout(() => {
+						isRemoteAction = false;
+					}, 350);
+				};
+
+				if (htmlPlayer.readyState >= 1) {
+					onReady();
+				} else {
+					htmlPlayer.addEventListener("loadedmetadata", onReady, { once: true });
+				}
+			}
+
+			function loadVideoSource(url, startTime = 0, shouldPlay = false) {
+				if (!url) {
+					url = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+				}
+				const attemptId = ++loadAttemptId;
+				currentVideoUrl = url;
+				const ytId = extractYouTubeId(url);
+
+				showStatus("Загрузка видео...");
+
+				if (ytId) {
+					currentPlayerType = "youtube";
+					resetHtmlPlayerSilently();
+					htmlPlayer.style.display = "none";
+					ytPlayerContainer.style.display = "block";
+
+					if (isYtApiReady || (window.YT && window.YT.Player)) {
+						isYtApiReady = true;
+						initYouTubePlayer(url, startTime, shouldPlay);
+					} else {
+						pendingYouTubeLoad = { url, startTime, shouldPlay };
+					}
+				} else {
+					currentPlayerType = "html";
+					pendingYouTubeLoad = null;
+					ytPlayerContainer.style.display = "none";
+					destroyYouTubePlayer();
+					htmlPlayer.style.display = "block";
+
+					isSwitchingSource = true;
+					if (hls) {
+						hls.destroy();
+						hls = null;
+					}
+
+					const isHlsStream = /\.m3u8(\?.*)?$/i.test(url);
+
+					if (Hls.isSupported() && isHlsStream) {
+						htmlPlayer.removeAttribute("src");
+						hls = new Hls({ autoStartLoad: true });
+						hls.loadSource(url);
+						hls.attachMedia(htmlPlayer);
+						hls.on(Hls.Events.MANIFEST_PARSED, () => {
+							if (attemptId !== loadAttemptId) return;
+							isSwitchingSource = false;
+							applyStartStateToHtmlPlayer(attemptId, startTime, shouldPlay);
+						});
+						hls.on(Hls.Events.ERROR, (_, data) => {
+							if (attemptId !== loadAttemptId) return;
+							if (data.fatal) {
+								if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+									hls.recoverMediaError();
+								} else {
+									showStatus(
+										"Ошибка загрузки HLS-потока (проверьте ссылку или CORS)",
+										true,
+									);
+								}
+							}
+						});
+					} else {
+						htmlPlayer.src = url;
+						htmlPlayer.load();
+						setTimeout(() => {
+							isSwitchingSource = false;
+						}, 50);
+						applyStartStateToHtmlPlayer(attemptId, startTime, shouldPlay);
+					}
+				}
+			}
+
+			htmlPlayer.addEventListener("error", () => {
+				if (
+					isSwitchingSource ||
+					currentPlayerType !== "html" ||
+					!htmlPlayer.getAttribute("src")
+				)
+					return;
+				showStatus("Не удалось загрузить видео по ссылке (ошибка формата или CORS)", true);
+			});
+
+			function initYouTubePlayer(url, startTime = 0, shouldPlay = false) {
+				const ytId = extractYouTubeId(url);
+				if (!ytId) return;
+
+				if (ytPlayer && typeof ytPlayer.loadVideoById === "function") {
+					hideStatus();
+					isRemoteAction = true;
+					if (shouldPlay) {
+						ytPlayer.loadVideoById({ videoId: ytId, startSeconds: startTime });
+					} else {
+						ytPlayer.cueVideoById({ videoId: ytId, startSeconds: startTime });
+					}
+					setTimeout(() => {
+						isRemoteAction = false;
+					}, 400);
+				} else {
+					ytPlayerContainer.innerHTML = "";
+					ytPlayer = new YT.Player("yt-player-container", {
+						videoId: ytId,
+						playerVars: {
+							autoplay: shouldPlay ? 1 : 0,
+							start: Math.floor(startTime),
+							controls: 1,
+							playsinline: 1,
+							rel: 0,
+						},
+						events: {
+							onReady: () => {
+								hideStatus();
+								if (!shouldPlay && startTime > 0) {
+									ytPlayer.seekTo(startTime, true);
+									ytPlayer.pauseVideo();
+								}
+							},
+							onStateChange: onYtPlayerStateChange,
+							onError: () =>
+								showStatus("Видео YouTube недоступно для встраивания", true),
+						},
+					});
+				}
+			}
+
+			function onYtPlayerStateChange(event) {
+				if (isRemoteAction) return;
+				if (event.data === YT.PlayerState.PLAYING) {
+					emitSync(true, ytPlayer.getCurrentTime());
+				} else if (event.data === YT.PlayerState.PAUSED) {
+					emitSync(false, ytPlayer.getCurrentTime());
+				}
+			}
+
+			const emitHtmlSync = () => {
+				if (isRemoteAction || isSwitchingSource || currentPlayerType !== "html") return;
+				emitSync(!htmlPlayer.paused, htmlPlayer.currentTime);
+			};
+
+			htmlPlayer.addEventListener("play", emitHtmlSync);
+			htmlPlayer.addEventListener("pause", emitHtmlSync);
+			htmlPlayer.addEventListener("seeked", emitHtmlSync);
+
+			function emitSync(playing, currentTime) {
+				if (isRemoteAction || !currentVideoUrl) return;
+				socket.emit("sync", {
+					playing: playing,
+					currentTime: currentTime,
+					videoUrl: currentVideoUrl,
+				});
+			}
+
+			socket.on("init", ({ state, guestName }) => {
+				if (!hasUserAppliedSettings) {
+					myName = guestName;
+					myDisplayName.textContent = myName;
+					modalNameInput.value = myName;
+
+					const initUrl =
+						state.videoUrl || "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+					modalUrlInput.value = initUrl;
+					loadVideoSource(initUrl, state.currentTime, state.playing);
+				}
+
+				messagesList.innerHTML = "";
+				fsMessages.innerHTML = "";
+				state.messages.forEach((msg) => addMessageToUI(msg, false));
+			});
+
+			socket.on("sync", (data) => {
+				isRemoteAction = true;
+				if (data.videoUrl && currentVideoUrl !== data.videoUrl) {
+					loadVideoSource(data.videoUrl, data.currentTime || 0, data.playing || false);
+				} else {
+					if (currentPlayerType === "html") {
+						if (
+							data.currentTime !== undefined &&
+							Math.abs(htmlPlayer.currentTime - data.currentTime) > 1.5
+						) {
+							htmlPlayer.currentTime = data.currentTime;
+						}
+						if (data.playing !== undefined) {
+							data.playing ? htmlPlayer.play().catch(() => {}) : htmlPlayer.pause();
+						}
+					} else if (
+						currentPlayerType === "youtube" &&
+						ytPlayer &&
+						typeof ytPlayer.seekTo === "function"
+					) {
+						const ytTime = ytPlayer.getCurrentTime();
+						if (
+							data.currentTime !== undefined &&
+							Math.abs(ytTime - data.currentTime) > 2
+						) {
+							ytPlayer.seekTo(data.currentTime, true);
+						}
+						if (data.playing !== undefined) {
+							data.playing ? ytPlayer.playVideo() : ytPlayer.pauseVideo();
+						}
+					}
+				}
+				setTimeout(() => {
+					isRemoteAction = false;
+				}, 400);
+			});
+
+			function openSettings() {
+				modalTitle.textContent = "SyncPlayer Settings";
+				modalNameInput.value = myName;
+				modalUrlInput.value = currentVideoUrl;
+				settingsModal.style.display = "flex";
+			}
+
+			function closeSettings() {
+				settingsModal.style.display = "none";
+			}
+
+			function saveSettings() {
+				hasUserAppliedSettings = true;
+				const nameVal = modalNameInput.value.trim();
+				const urlVal = modalUrlInput.value.trim();
+
+				if (nameVal) {
+					myName = nameVal;
+					myDisplayName.textContent = myName;
+				}
+
+				if (urlVal) {
+					loadVideoSource(urlVal, 0, false);
+					socket.emit("sync", { videoUrl: urlVal, currentTime: 0, playing: false });
+				}
+
+				settingsModal.style.display = "none";
+			}
+
+			function sendMessage() {
+				const text = chatMsgInput.value.trim();
+				if (text) {
+					socket.emit("chat", { user: myName, text });
+					chatMsgInput.value = "";
+				}
+			}
+
+			function sendFsMessage() {
+				const text = fsChatInput.value.trim();
+				if (text) {
+					socket.emit("chat", { user: myName, text });
+					fsChatInput.value = "";
+				}
+			}
+
+			const ALL_EMOJIS = [
+				"👍",
+				"👎",
+				"❤️",
+				"🔥",
+				"😂",
+				"🤣",
+				"😍",
+				"🥳",
+				"🤯",
+				"😱",
+				"😢",
+				"😭",
+				"😡",
+				"🤔",
+				"👀",
+				"👏",
+				"🙌",
+				"🤝",
+				"🎉",
+				"💯",
+				"🚀",
+				"💀",
+				"🤡",
+				"💩",
+				"🍿",
+				"🎬",
+				"🍺",
+				"🍕",
+				"💤",
+				"⚡",
+			];
+
+			function addMessageToUI(msg, isNew = true) {
+				// 1. Main chat UI
+				const li = document.createElement("li");
+				li.className = "msg-item";
+				li.id = `msg-${msg.id}`;
+
+				li.addEventListener("contextmenu", (e) => {
+					e.preventDefault();
+					showEmojiPicker(e, msg.id);
+				});
+
+				updateMessageContent(li, msg);
+				messagesList.appendChild(li);
+				messagesList.scrollTop = messagesList.scrollHeight;
+
+				// 2. Fullscreen overlay chat UI
+				addMessageToFullscreenOverlay(msg);
+
+				const isChatHidden = isFullscreenActive()
+					? fsChatOverlay.classList.contains("collapsed")
+					: chatSection.classList.contains("collapsed");
+
+				if (isNew && isChatHidden) {
+					unreadCount++;
+					updateUnreadBadge();
+				}
+			}
+
+			function addMessageToFullscreenOverlay(msg) {
+				const li = document.createElement("li");
+				li.className = "fs-msg-item";
+				li.id = `fs-msg-${msg.id}`;
+
+				li.addEventListener("contextmenu", (e) => {
+					e.preventDefault();
+					showEmojiPicker(e, msg.id);
+				});
+
+				updateFullscreenMessageContent(li, msg);
+				fsMessages.appendChild(li);
+				fsMessages.scrollTop = fsMessages.scrollHeight;
+
+				while (fsMessages.children.length > 30) {
+					fsMessages.removeChild(fsMessages.firstChild);
+				}
+			}
+
+			function updateFullscreenMessageContent(li, msg) {
+				const reactionsHTML = Object.entries(msg.reactions || {})
+					.filter(([emoji, count]) => count > 0)
+					.map(
+						([emoji, count]) => `
+                    <span class="fs-reaction-chip" onclick="sendReaction('${msg.id}', '${emoji}')">
+                        ${emoji} <span>${count}</span>
+                    </span>
+                `,
+					)
+					.join("");
+
+				li.innerHTML = `
+                <button class="msg-react-btn" onclick="showEmojiPicker(event, '${msg.id}')" title="Add Reaction">+</button>
+                <div class="fs-msg-user">${msg.user}</div>
+                <div class="fs-msg-text">${msg.text}</div>
+                <div class="fs-msg-reactions">${reactionsHTML}</div>
+            `;
+			}
+
+			function updateMessageContent(li, msg) {
+				const activeReactionsHTML = Object.entries(msg.reactions || {})
+					.filter(([emoji, count]) => count > 0)
+					.map(
+						([emoji, count]) => `
+                    <span class="reaction-chip" onclick="sendReaction('${msg.id}', '${emoji}')">
+                        ${emoji} <span class="count">${count}</span>
+                    </span>
+                `,
+					)
+					.join("");
+
+				li.innerHTML = `
+                <button class="msg-react-btn" onclick="showEmojiPicker(event, '${msg.id}')" title="Add Reaction">+</button>
+                <div class="msg-user">${msg.user}</div>
+                <div class="msg-text">${msg.text}</div>
+                <div class="msg-reactions">${activeReactionsHTML}</div>
+            `;
+			}
+
+			socket.on("chat", (msg) => addMessageToUI(msg, true));
+
+			function sendReaction(msgId, emoji) {
+				socket.emit("reaction", { msgId, emoji });
+			}
+
+			socket.on("reactionUpdate", ({ msgId, reactions }) => {
+				const msgEl = document.getElementById(`msg-${msgId}`);
+				if (msgEl) {
+					const reactionsContainer = msgEl.querySelector(".msg-reactions");
+					reactionsContainer.innerHTML = Object.entries(reactions)
+						.filter(([emoji, count]) => count > 0)
+						.map(
+							([emoji, count]) => `
+                        <span class="reaction-chip" onclick="sendReaction('${msgId}', '${emoji}')">
+                            ${emoji} <span class="count">${count}</span>
+                        </span>
+                    `,
+						)
+						.join("");
+				}
+
+				const fsMsgEl = document.getElementById(`fs-msg-${msgId}`);
+				if (fsMsgEl) {
+					const fsReactionsContainer = fsMsgEl.querySelector(".fs-msg-reactions");
+					fsReactionsContainer.innerHTML = Object.entries(reactions)
+						.filter(([emoji, count]) => count > 0)
+						.map(
+							([emoji, count]) => `
+                        <span class="fs-reaction-chip" onclick="sendReaction('${msgId}', '${emoji}')">
+                            ${emoji} <span>${count}</span>
+                        </span>
+                    `,
+						)
+						.join("");
+				}
+			});
+
+			let activePicker = null;
+			function showEmojiPicker(event, msgId) {
+				if (event) event.stopPropagation();
+				if (activePicker) {
+					activePicker.remove();
+					activePicker = null;
+				}
+
+				const picker = document.createElement("div");
+				picker.className = "emoji-picker";
+
+				ALL_EMOJIS.forEach((emoji) => {
+					const span = document.createElement("span");
+					span.className = "emoji-option";
+					span.textContent = emoji;
+					span.onclick = (e) => {
+						e.stopPropagation();
+						sendReaction(msgId, emoji);
+						picker.remove();
+						activePicker = null;
+					};
+					picker.appendChild(span);
+				});
+
+				const inFullscreen = isFullscreenActive();
+				const host = inFullscreen ? videoWrapper : document.body;
+				picker.style.position = inFullscreen ? "absolute" : "fixed";
+				host.appendChild(picker);
+
+				const hostRect = host.getBoundingClientRect();
+				const triggerRect =
+					event && event.currentTarget
+						? event.currentTarget.getBoundingClientRect()
+						: { left: event.clientX, bottom: event.clientY };
+				const pickerRect = picker.getBoundingClientRect();
+
+				const relLeft = triggerRect.left - hostRect.left - pickerRect.width + 24;
+				const relTop = triggerRect.bottom - hostRect.top + 6;
+
+				const clampedLeft = Math.max(
+					8,
+					Math.min(relLeft, hostRect.width - pickerRect.width - 8),
+				);
+				const clampedTop = Math.max(
+					8,
+					Math.min(relTop, hostRect.height - pickerRect.height - 8),
+				);
+
+				picker.style.left = `${clampedLeft}px`;
+				picker.style.top = `${clampedTop}px`;
+
+				activePicker = picker;
+
+				const closePicker = (e) => {
+					if (!picker.contains(e.target)) {
+						picker.remove();
+						activePicker = null;
+						window.removeEventListener("click", closePicker);
+					}
+				};
+				setTimeout(() => window.addEventListener("click", closePicker), 10);
+			}
+		</script>
+	</body>
+</html>
